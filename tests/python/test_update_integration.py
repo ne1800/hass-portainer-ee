@@ -69,8 +69,8 @@ def test_pending_update_passes_full_suite(tmp_path: Path) -> None:
             {
                 "update_available": True,
                 "target_version": "2.99.0",
-                "target_channel": "STS",
-                "reason": "newer_sts",
+                "target_channel": "LTS",
+                "reason": "newer_lts",
                 "app_version": "2.99.0.1",
                 "server_digest": "sha256:" + "a" * 64,
                 "agent_digest": "sha256:" + "b" * 64,

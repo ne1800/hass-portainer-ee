@@ -12,7 +12,6 @@ from typing import Any
 from .errors import PortainerToolError
 from .release import DIGEST_PATTERN, check_release
 from .update_check import (
-    SecurityBridge,
     is_same_release_line,
     parse_max_major,
     parse_update_policy,
@@ -96,9 +95,8 @@ class UpdateDocument:
         reason = value["reason"]
         target_channel = value["target_channel"]
         if (reason, target_channel) not in {
-            ("newer_sts", "STS"),
-            ("security_bridge", "LTS"),
             ("lts_patch", "LTS"),
+            ("newer_lts", "LTS"),
         }:
             raise PortainerToolError(
                 "selection reason and target channel are not allowed"
@@ -182,52 +180,12 @@ def _mutable_mapping(value: Any, label: str) -> MutableMapping[str, Any]:
     return value
 
 
-def _current_channel(root: Path) -> str:
-    release = load_yaml(root / "release.yaml")
-    try:
-        channel = release["portainer"]["channel"]
-    except (KeyError, TypeError) as error:
-        raise PortainerToolError(
-            "current Portainer channel could not be read"
-        ) from error
-    if channel not in {"STS", "LTS"}:
-        raise PortainerToolError("current Portainer channel could not be read")
-    return channel
-
-
-def _select_bridge(
-    document: UpdateDocument,
-    bridges: list[SecurityBridge],
-    current_version: Version,
-    current_channel: str,
-) -> SecurityBridge | None:
-    if document.reason == "lts_patch":
-        if current_channel != "LTS":
-            raise PortainerToolError("an LTS patch requires the current LTS channel")
-        if not is_same_release_line(document.target_version, current_version):
-            raise PortainerToolError(
-                "an LTS patch must stay on the current release line"
-            )
-        return None
-    if document.reason != "security_bridge":
-        if document.target_channel != "STS":
-            raise PortainerToolError("regular update differs from the default channel")
-        return None
-
-    matches = [
-        bridge
-        for bridge in bridges
-        if bridge.target_version == document.target_version
-        and bridge.target_channel == document.target_channel
-    ]
-    if len(matches) != 1:
-        raise PortainerToolError("target is not a unique configured security bridge")
-    bridge = matches[0]
-    if current_version > bridge.affected_sts_through:
-        raise PortainerToolError(
-            "current version is outside the configured security bridge"
-        )
-    return bridge
+def _validate_release_line(document: UpdateDocument, current_version: Version) -> None:
+    same_line = is_same_release_line(document.target_version, current_version)
+    if document.reason == "lts_patch" and not same_line:
+        raise PortainerToolError("an LTS patch must stay on the current release line")
+    if document.reason == "newer_lts" and same_line:
+        raise PortainerToolError("a newer LTS line must leave the current release line")
 
 
 def _copy_managed_files(source: Path, destination: Path) -> None:
@@ -264,11 +222,7 @@ def _update_config_yaml(stage_root: Path, document: UpdateDocument) -> None:
     dump_yaml(path, config)
 
 
-def _update_accepted_risks(
-    stage_root: Path,
-    document: UpdateDocument,
-    bridge: SecurityBridge | None,
-) -> None:
+def _update_accepted_risks(stage_root: Path, document: UpdateDocument) -> None:
     path = stage_root / "security/accepted-risks.yaml"
     risk_document = _mutable_mapping(
         load_yaml(path, round_trip=True), "security/accepted-risks.yaml"
@@ -287,44 +241,6 @@ def _update_accepted_risks(
             "exactly one documented Docker root exception is expected"
         )
     root_exceptions[0]["affected_version"] = document.app_version
-
-    if bridge is not None:
-        advisory_exceptions = [
-            item
-            for item in accepted_risks
-            if isinstance(item, Mapping) and item.get("id") == bridge.advisory
-        ]
-        if len(advisory_exceptions) != 1:
-            raise PortainerToolError(
-                "security bridge expects exactly one open advisory exception"
-            )
-        accepted_risks[:] = [
-            item
-            for item in accepted_risks
-            if not isinstance(item, Mapping) or item.get("id") != bridge.advisory
-        ]
-
-        resolved = risk_document.get("resolved_advisories", [])
-        if not isinstance(resolved, list):
-            raise PortainerToolError("resolved_advisories must be a list")
-        resolved = [
-            item
-            for item in resolved
-            if not isinstance(item, Mapping) or item.get("id") != bridge.advisory
-        ]
-        resolved.append(
-            {
-                "id": bridge.advisory,
-                "fixed_in": str(document.target_version),
-                "release_url": document.release_url,
-            }
-        )
-        risk_document["resolved_advisories"] = sorted(
-            resolved,
-            key=lambda item: (
-                str(item.get("id", "")) if isinstance(item, Mapping) else ""
-            ),
-        )
 
     dump_yaml(path, risk_document)
 
@@ -355,11 +271,7 @@ def _update_dockerfile(stage_root: Path, document: UpdateDocument) -> None:
         raise PortainerToolError("Dockerfile could not be updated") from error
 
 
-def _update_changelog(
-    stage_root: Path,
-    document: UpdateDocument,
-    bridge: SecurityBridge | None,
-) -> None:
+def _update_changelog(stage_root: Path, document: UpdateDocument) -> None:
     path = stage_root / "portaineree/CHANGELOG.md"
     try:
         changelog = path.read_text(encoding="utf-8")
@@ -373,12 +285,8 @@ def _update_changelog(
 
     if document.reason == "lts_patch":
         change_reason = "Adopted the newest patch of the current LTS line."
-    elif bridge is None:
-        change_reason = "Adopted a newer allowed STS version."
     else:
-        change_reason = (
-            f"Applied the configured LTS security bridge for {bridge.advisory}."
-        )
+        change_reason = "Moved to a newer LTS line."
     block = (
         f"## [{document.app_version}]\n\n"
         "### Changed\n\n"
@@ -403,16 +311,12 @@ def re_search_changelog_heading(changelog: str) -> int | None:
     return None
 
 
-def _prepare_stage(
-    stage_root: Path,
-    document: UpdateDocument,
-    bridge: SecurityBridge | None,
-) -> None:
+def _prepare_stage(stage_root: Path, document: UpdateDocument) -> None:
     _update_release_yaml(stage_root, document)
     _update_config_yaml(stage_root, document)
-    _update_accepted_risks(stage_root, document, bridge)
+    _update_accepted_risks(stage_root, document)
     _update_dockerfile(stage_root, document)
-    _update_changelog(stage_root, document, bridge)
+    _update_changelog(stage_root, document)
     try:
         check_release(stage_root)
     except PortainerToolError as error:
@@ -455,16 +359,14 @@ def apply_update(
     if document.target_version <= current_version:
         raise PortainerToolError(f"target version is not newer than {current_version}")
     policy = load_yaml(target_root / "update-policy.yaml")
-    _, bridges = parse_update_policy(policy)
+    parse_update_policy(policy)
     max_major = parse_max_major(policy)
     if document.target_version.major > max_major:
         raise PortainerToolError(
             f"target version {document.target_version} is held by max_major "
             f"{max_major} in update-policy.yaml"
         )
-    bridge = _select_bridge(
-        document, bridges, current_version, _current_channel(target_root)
-    )
+    _validate_release_line(document, current_version)
 
     try:
         transaction_root = Path(
@@ -478,7 +380,7 @@ def apply_update(
     try:
         _copy_managed_files(target_root, stage_root)
         _copy_managed_files(target_root, backup_root)
-        _prepare_stage(stage_root, document, bridge)
+        _prepare_stage(stage_root, document)
         install_started = True
         for relative_path in MANAGED_FILES:
             os.replace(stage_root / relative_path, target_root / relative_path)

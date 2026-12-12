@@ -1,13 +1,13 @@
 # Portainer BE for Home Assistant OS
 
-Portainer Business Edition for `amd64` and `aarch64`, following STS with
-explicitly reviewed LTS security bridges. The current versions and channel are
+Portainer Business Edition for `amd64` and `aarch64`, following the Portainer
+LTS channel. The current versions and channel are
 listed in [release.yaml](https://github.com/ne1800/hass-portainer-ee/blob/main/release.yaml).
 
 ## Install and start
 
 Add `https://github.com/ne1800/hass-portainer-ee` in the Home Assistant app
-store's **Repositories** menu, then install **Portainer BE STS**.
+store's **Repositories** menu, then install **Portainer BE LTS**.
 
 - Disable protection mode deliberately: administrative access to the local
   Docker API is required.

@@ -13,7 +13,7 @@ assert_file portaineree/README.md
 assert_file portaineree/icon.png
 assert_file portaineree/logo.png
 
-assert_eq "Portainer BE STS" "$(yq -r '.name' repository.yaml)" \
+assert_eq "Portainer BE LTS" "$(yq -r '.name' repository.yaml)" \
   "Repository name"
 assert_eq "ne1800" "$(yq -r '.maintainer' repository.yaml)" \
   "Maintainer"
@@ -47,22 +47,12 @@ assert_eq "Portainer web UI over HTTPS" \
   "$(yq -r '.ports_description."9443/tcp"' portaineree/config.yaml)" \
   "HTTPS port description"
 
-channel="$(yq -r '.portainer.channel' release.yaml)"
-case "$channel" in
-  STS) ;;
-  LTS)
-    # An LTS release stays on the line a configured bridge entered; later
-    # patches of that line are adopted as LTS patches.
-    version="$(yq -r '.portainer.version' release.yaml)"
-    bridged=false
-    while IFS= read -r target; do
-      [[ "${target%.*}" == "${version%.*}" ]] || continue
-      ((${target##*.} <= ${version##*.})) && bridged=true
-    done < <(yq -r '.security_bridges[].target_version' update-policy.yaml)
-    [[ "$bridged" == true ]] || fail "LTS release needs a configured bridge on its line"
-    ;;
-  *) fail "Unsupported release channel" ;;
-esac
+assert_eq "Portainer BE LTS" "$(yq -r '.name' portaineree/config.yaml)" \
+  "App name"
+assert_eq "LTS" "$(yq -r '.default_channel' update-policy.yaml)" \
+  "Update policy channel"
+assert_eq "LTS" "$(yq -r '.portainer.channel' release.yaml)" \
+  "Release channel"
 
 assert_contains portaineree/Dockerfile \
   'ENTRYPOINT ["/usr/bin/env", "-u", "SUPERVISOR_TOKEN", "-u", "HASSIO_TOKEN", "/portainer"]'

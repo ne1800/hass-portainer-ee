@@ -1,9 +1,6 @@
-default_channel: STS
+# Follow Portainer LTS: patches of the current line and newer LTS lines.
+# STS releases are never proposed.
+default_channel: LTS
 # Newer major versions need a separate migration review: update:check reports
 # them as held and never proposes them.
 max_major: 2
-security_bridges:
-  - advisory: GHSA-jxhm-qq8x-v4c6
-    affected_sts_through: "2.44.0"
-    target_version: "2.45.4"
-    target_channel: LTS

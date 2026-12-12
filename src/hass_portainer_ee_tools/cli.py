@@ -71,7 +71,6 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
         description="Check official Portainer releases for allowed updates.",
     )
     parser.add_argument("--current-version")
-    parser.add_argument("--current-channel", choices=("STS", "LTS"))
     parser.add_argument("--releases-file", type=Path)
     parser.add_argument("--registry-stub", type=Path)
     parser.add_argument("--tags-file", type=Path)
@@ -86,7 +85,6 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
         )
         if not test_mode and (
             any(value is not None for value in fixture_values)
-            or arguments.current_channel is not None
             or arguments.tags_file is not None
         ):
             raise PortainerToolError(
@@ -99,12 +97,11 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
 
         repository_root = _repository_root()
         policy_value = load_yaml(repository_root / "update-policy.yaml")
-        _, bridges = parse_update_policy(policy_value)
+        parse_update_policy(policy_value)
         max_major = parse_max_major(policy_value)
 
         if test_mode:
             current = Version.parse(arguments.current_version, label="current version")
-            current_channel = arguments.current_channel or "STS"
             release_values = load_json_file(arguments.releases_file, "release file")
             registry_values = load_json_file(arguments.registry_stub, "registry stub")
             resolve_digest = stub_digest_resolver(registry_values)
@@ -117,14 +114,11 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
             release_metadata = load_yaml(repository_root / "release.yaml")
             try:
                 current_value = release_metadata["portainer"]["version"]
-                current_channel = release_metadata["portainer"]["channel"]
             except (KeyError, TypeError) as error:
                 raise PortainerToolError(
                     "Portainer version could not be read"
                 ) from error
-            if not isinstance(current_value, str) or not isinstance(
-                current_channel, str
-            ):
+            if not isinstance(current_value, str):
                 raise PortainerToolError("Portainer version could not be read")
             current = Version.parse(current_value, label="current version")
             release_values = load_official_releases()
@@ -138,9 +132,7 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
                 current, releases, parse_image_tags(tag_values), max_major
             )
         ]
-        selection = select_update(
-            current, releases, bridges, current_channel, max_major=max_major
-        )
+        selection = select_update(current, releases, max_major=max_major)
         payload: dict[str, object]
         if selection is None:
             payload = {
