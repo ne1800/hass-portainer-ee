@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
   release with WebSocket origin checks, several access control fixes and
   updates of Go, `containerd`, `golang.org/x/net` and `klauspost/compress`.
   Official release: https://github.com/portainer/portainer/releases/tag/2.45.5
+- Start Portainer without the Supervisor API tokens (`SUPERVISOR_TOKEN` and
+  `HASSIO_TOKEN`). Portainer does not use them, and `GET /api/system/version`
+  returned them to Portainer administrators as part of the process
+  environment.
 - The update check now also proposes later patches of the current LTS line;
   a newer STS release still takes priority. Update tooling keeps explicit
   `null` values in the app metadata.

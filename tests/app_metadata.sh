@@ -64,6 +64,9 @@ case "$channel" in
   *) fail "Unsupported release channel" ;;
 esac
 
+assert_contains portaineree/Dockerfile \
+  'ENTRYPOINT ["/usr/bin/env", "-u", "SUPERVISOR_TOKEN", "-u", "HASSIO_TOKEN", "/portainer"]'
+
 [[ ! -e config.json ]] || fail "config.json must not be in the repository root"
 [[ ! -e Dockerfile ]] || fail "Dockerfile must not be in the repository root"
 assert_not_contains portaineree/config.yaml "armv7"
