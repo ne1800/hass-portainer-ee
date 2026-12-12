@@ -9,6 +9,9 @@ from hass_portainer_ee_tools.update_check import (
     ReleaseCandidate,
     SecurityBridge,
     build_update_result,
+    find_held_versions,
+    parse_image_tags,
+    parse_max_major,
     parse_release_records,
     parse_update_policy,
     select_update,
@@ -364,3 +367,173 @@ def test_cli_rejects_missing_registry_entry(
     assert status == 1
     assert captured.out == ""
     assert "does not contain a manifest" in captured.err
+
+
+def test_parse_max_major_accepts_positive_integer() -> None:
+    assert parse_max_major({"max_major": 2}) == 2
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {},
+        {"max_major": 0},
+        {"max_major": -1},
+        {"max_major": "2"},
+        {"max_major": True},
+        [],
+    ],
+)
+def test_parse_max_major_rejects_invalid_values(policy: object) -> None:
+    with pytest.raises(PortainerToolError):
+        parse_max_major(policy)
+
+
+def test_select_update_never_proposes_releases_above_max_major() -> None:
+    releases = [
+        candidate("2.45.4", "LTS"),
+        candidate("2.45.5", "LTS"),
+        candidate("3.0.0"),
+        candidate("3.2.0"),
+    ]
+
+    assert select_update(
+        Version.parse("2.45.4"), releases, [bridge()], "LTS", max_major=2
+    ) == (candidate("2.45.5", "LTS"), "lts_patch")
+    assert (
+        select_update(Version.parse("2.45.5"), releases, [bridge()], "LTS", max_major=2)
+        is None
+    )
+    assert (
+        select_update(Version.parse("2.44.1"), releases, [bridge()], "STS", max_major=2)
+        is None
+    )
+
+
+def test_select_update_without_hold_would_take_the_new_major() -> None:
+    releases = [candidate("2.45.5", "LTS"), candidate("3.2.0")]
+
+    assert select_update(Version.parse("2.45.5"), releases, [], "LTS") == (
+        candidate("3.2.0"),
+        "newer_sts",
+    )
+
+
+def test_parse_image_tags_keeps_only_plain_alpine_release_tags() -> None:
+    tags = [
+        "3.2.0-alpine",
+        "3.2.0",
+        "3.0.0-rc1-alpine",
+        "3.1.0-linux-amd64-alpine",
+        "sts",
+        "lts",
+        "2.45.5-alpine",
+        "03.2.0-alpine",
+    ]
+
+    assert parse_image_tags(tags) == [Version.parse("2.45.5"), Version.parse("3.2.0")]
+
+
+@pytest.mark.parametrize("tags", [{"tags": []}, ["3.2.0-alpine", 3], "3.2.0-alpine"])
+def test_parse_image_tags_rejects_invalid_lists(tags: object) -> None:
+    with pytest.raises(PortainerToolError, match="image tag list is invalid"):
+        parse_image_tags(tags)
+
+
+def test_find_held_versions_combines_releases_and_registry_tags() -> None:
+    held = find_held_versions(
+        Version.parse("2.45.5"),
+        [candidate("2.45.5", "LTS"), candidate("3.0.0")],
+        [Version.parse("2.46.0"), Version.parse("3.0.0"), Version.parse("3.2.0")],
+        max_major=2,
+    )
+
+    assert held == [Version.parse("3.0.0"), Version.parse("3.2.0")]
+
+
+def write_lts_fixtures(tmp_path: Path, tags: list[str]) -> list[str]:
+    records = fixture_records()
+    records.append(
+        {
+            "tag_name": "2.45.5",
+            "name": "Release 2.45.5 LTS",
+            "draft": False,
+            "prerelease": False,
+        }
+    )
+    releases = tmp_path / "releases.json"
+    releases.write_text(json.dumps(records) + "\n", encoding="utf-8")
+    tags_file = tmp_path / "tags.json"
+    tags_file.write_text(json.dumps(tags) + "\n", encoding="utf-8")
+    return [
+        "--current-channel",
+        "LTS",
+        "--releases-file",
+        str(releases),
+        "--registry-stub",
+        str(REGISTRY_FIXTURE),
+        "--tags-file",
+        str(tags_file),
+    ]
+
+
+def test_cli_reports_held_major_without_proposing_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = write_lts_fixtures(
+        tmp_path,
+        ["2.45.5-alpine", "3.0.0-alpine", "3.0.0-rc1-alpine", "3.2.0-alpine", "sts"],
+    )
+    monkeypatch.setenv("UPDATE_CHECK_TEST_MODE", "1")
+
+    status = update_check_main(["--current-version", "2.45.5", *arguments])
+
+    captured = capsys.readouterr()
+    assert status == 0
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "update_available": False,
+        "current_version": "2.45.5",
+        "held_versions": ["3.0.0", "3.2.0"],
+    }
+
+
+def test_cli_reports_held_major_next_to_an_allowed_update(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = write_lts_fixtures(tmp_path, ["3.2.0-alpine"])
+    registry = json.loads(REGISTRY_FIXTURE.read_text(encoding="utf-8"))
+    registry["portainer/portainer-ee:2.45.5-alpine"] = "sha256:" + "7" * 64
+    registry["portainer/agent:2.45.5-alpine"] = "sha256:" + "8" * 64
+    registry_file = tmp_path / "registry.json"
+    registry_file.write_text(json.dumps(registry) + "\n", encoding="utf-8")
+    arguments[arguments.index("--registry-stub") + 1] = str(registry_file)
+    monkeypatch.setenv("UPDATE_CHECK_TEST_MODE", "1")
+
+    status = update_check_main(["--current-version", "2.45.4", *arguments])
+
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert status == 0
+    assert result["target_version"] == "2.45.5"
+    assert result["reason"] == "lts_patch"
+    assert result["held_versions"] == ["3.2.0"]
+
+
+def test_cli_rejects_tags_file_outside_test_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("UPDATE_CHECK_TEST_MODE", raising=False)
+
+    status = update_check_main(["--tags-file", str(tmp_path / "tags.json")])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert captured.out == ""
+    assert "test parameters are forbidden" in captured.err

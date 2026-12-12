@@ -52,6 +52,67 @@ def test_update_workflow_boolean(
         assert output.read_text() == "update_available=false\n"
 
 
+def run_check_step(tmp_path: Path, payload: object) -> subprocess.CompletedProcess[str]:
+    workflow = load_yaml(ROOT / ".github/workflows/portainer-update.yml")
+    step = next(
+        s for s in workflow["jobs"]["update"]["steps"] if s.get("id") == "check"
+    )
+    stub = tmp_path / "mise"
+    stub.write_text('#!/bin/sh\ncat "$RUNNER_TEMP/response.json"\n')
+    stub.chmod(0o755)
+    (tmp_path / "response.json").write_text(json.dumps(payload))
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+    }
+    return subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_update_workflow_reports_held_versions(tmp_path: Path) -> None:
+    result = run_check_step(
+        tmp_path, {"update_available": False, "held_versions": ["3.0.0", "3.2.0"]}
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (
+        "::notice title=Portainer release held by policy::3.0.0, 3.2.0 exceeds"
+        in result.stdout
+    )
+    assert (
+        "Portainer 3.0.0, 3.2.0 exceeds `max_major`"
+        in (tmp_path / "summary.md").read_text()
+    )
+    assert (tmp_path / "output").read_text() == "update_available=false\n"
+
+
+def test_update_workflow_stays_quiet_without_held_versions(tmp_path: Path) -> None:
+    result = run_check_step(tmp_path, {"update_available": False, "held_versions": []})
+
+    assert result.returncode == 0, result.stderr
+    assert "::notice" not in result.stdout
+    assert not (tmp_path / "summary.md").exists()
+
+
+@pytest.mark.parametrize("held", ["3.2.0", [3], {"3.2.0": True}])
+def test_update_workflow_rejects_invalid_held_versions(
+    tmp_path: Path, held: object
+) -> None:
+    result = run_check_step(
+        tmp_path, {"update_available": False, "held_versions": held}
+    )
+
+    assert result.returncode != 0
+
+
 def test_update_workflow_preserves_manual_review_commits(tmp_path: Path) -> None:
     workflow = load_yaml(ROOT / ".github/workflows/portainer-update.yml")
     step = next(

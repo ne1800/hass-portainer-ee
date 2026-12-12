@@ -87,7 +87,9 @@ deleting a leaked value in a later commit does not undo the disclosure.
 and on demand. A detected update prepares a reviewable PR, while the existing
 security approval stays bound to its reviewed image. The PR can therefore have
 a failing security gate until a maintainer assesses the new build. Updates are
-never merged, published or installed automatically.
+never merged, published or installed automatically. Releases above `max_major`
+in [update-policy.yaml](update-policy.yaml) are never proposed; the check lists
+them as `held_versions` and the workflow reports them in its run summary.
 
 Renovate maintains Mise tools, Python dependencies and `uv.lock`, pre-commit
 hooks, GitHub Actions and Dockerfile dependencies through PRs. Python runtime

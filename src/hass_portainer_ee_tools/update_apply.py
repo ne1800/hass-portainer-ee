@@ -11,7 +11,12 @@ from typing import Any
 
 from .errors import PortainerToolError
 from .release import DIGEST_PATTERN, check_release
-from .update_check import SecurityBridge, is_same_release_line, parse_update_policy
+from .update_check import (
+    SecurityBridge,
+    is_same_release_line,
+    parse_max_major,
+    parse_update_policy,
+)
 from .versions import Version
 from .yaml_io import dump_yaml, load_yaml
 
@@ -32,6 +37,8 @@ EXPECTED_UPDATE_KEYS = {
     "target_version",
     "update_available",
 }
+# update:check reports newer major versions that the policy holds back.
+OPTIONAL_UPDATE_KEYS = {"held_versions"}
 
 
 @dataclass(frozen=True)
@@ -46,8 +53,18 @@ class UpdateDocument:
 
     @classmethod
     def from_mapping(cls, value: object) -> "UpdateDocument":
-        if not isinstance(value, Mapping) or set(value) != EXPECTED_UPDATE_KEYS:
+        if (
+            not isinstance(value, Mapping)
+            or set(value) - OPTIONAL_UPDATE_KEYS != EXPECTED_UPDATE_KEYS
+        ):
             raise PortainerToolError("update JSON does not match the allowed schema")
+        held_versions = value.get("held_versions", [])
+        if not isinstance(held_versions, list) or any(
+            not isinstance(item, str) for item in held_versions
+        ):
+            raise PortainerToolError("update JSON does not match the allowed schema")
+        for item in held_versions:
+            Version.parse(item, label="held version")
         if value.get("update_available") is not True:
             raise PortainerToolError("update JSON does not match the allowed schema")
         string_keys = EXPECTED_UPDATE_KEYS - {"update_available"}
@@ -437,7 +454,14 @@ def apply_update(
     )
     if document.target_version <= current_version:
         raise PortainerToolError(f"target version is not newer than {current_version}")
-    _, bridges = parse_update_policy(load_yaml(target_root / "update-policy.yaml"))
+    policy = load_yaml(target_root / "update-policy.yaml")
+    _, bridges = parse_update_policy(policy)
+    max_major = parse_max_major(policy)
+    if document.target_version.major > max_major:
+        raise PortainerToolError(
+            f"target version {document.target_version} is held by max_major "
+            f"{max_major} in update-policy.yaml"
+        )
     bridge = _select_bridge(
         document, bridges, current_version, _current_channel(target_root)
     )

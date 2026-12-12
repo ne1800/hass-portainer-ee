@@ -1,4 +1,7 @@
 default_channel: STS
+# Newer major versions need a separate migration review: update:check reports
+# them as held and never proposes them.
+max_major: 2
 security_bridges:
   - advisory: GHSA-jxhm-qq8x-v4c6
     affected_sts_through: "2.44.0"

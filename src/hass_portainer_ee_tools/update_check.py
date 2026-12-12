@@ -18,6 +18,12 @@ RELEASE_NAME_PATTERN = re.compile(
     r"(?P<channel>STS|LTS)"
 )
 ADVISORY_PATTERN = re.compile(r"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}")
+IMAGE_TAG_PATTERN = re.compile(
+    r"(?P<version>(?:0|[1-9][0-9]{0,8})\."
+    r"(?:0|[1-9][0-9]{0,8})\."
+    r"(?:0|[1-9][0-9]{0,8}))-alpine"
+)
+SERVER_REPOSITORY = "portainer/portainer-ee"
 
 
 @dataclass(frozen=True, order=True)
@@ -127,20 +133,34 @@ def parse_update_policy(value: object) -> tuple[str, list[SecurityBridge]]:
     return default_channel, bridges
 
 
+def parse_max_major(value: object) -> int:
+    if not isinstance(value, Mapping):
+        raise PortainerToolError("update-policy.yaml must contain a mapping")
+    max_major = value.get("max_major")
+    if isinstance(max_major, bool) or not isinstance(max_major, int) or max_major < 1:
+        raise PortainerToolError(
+            "update-policy.yaml does not contain a valid max_major"
+        )
+    return max_major
+
+
 def select_update(
     current: Version,
     releases: list[ReleaseCandidate],
     bridges: list[SecurityBridge],
     current_channel: str = "STS",
+    max_major: int | None = None,
 ) -> tuple[ReleaseCandidate, str] | None:
     """Select the next allowed release.
 
     Priority: a configured security bridge, then a newer STS release (the
     default channel), then the newest patch of the current LTS line when the
-    app already runs on LTS.
+    app already runs on LTS. Releases above max_major are never selected.
     """
     if current_channel not in {"STS", "LTS"}:
         raise PortainerToolError("current channel must be STS or LTS")
+    if max_major is not None:
+        releases = [item for item in releases if item.version.major <= max_major]
     released = {(item.version, item.channel): item for item in releases}
     applicable = [
         bridge
@@ -177,6 +197,35 @@ def select_update(
 
 def is_same_release_line(version: Version, other: Version) -> bool:
     return (version.major, version.minor) == (other.major, other.minor)
+
+
+def parse_image_tags(tags: object) -> list[Version]:
+    """Return the release versions of plain `<version>-alpine` image tags."""
+    if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+        raise PortainerToolError("image tag list is invalid")
+    versions: set[Version] = set()
+    for tag in tags:
+        match = IMAGE_TAG_PATTERN.fullmatch(tag)
+        if match is not None:
+            versions.add(
+                Version.parse(match.group("version"), label="image tag version")
+            )
+    return sorted(versions)
+
+
+def find_held_versions(
+    current: Version,
+    releases: list[ReleaseCandidate],
+    tag_versions: list[Version],
+    max_major: int,
+) -> list[Version]:
+    """Newer versions that exist upstream but exceed the allowed major."""
+    candidates = {item.version for item in releases} | set(tag_versions)
+    return sorted(
+        version
+        for version in candidates
+        if version.major > max_major and version > current
+    )
 
 
 def build_update_result(
@@ -245,6 +294,23 @@ def load_official_releases() -> object:
         raise PortainerToolError(
             "official Portainer releases returned invalid JSON"
         ) from error
+
+
+def load_registry_tags(repository: str = SERVER_REPOSITORY) -> list[str]:
+    try:
+        result = subprocess.run(
+            ["regctl", "tag", "ls", repository],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as error:
+        raise PortainerToolError(
+            f"image tags could not be listed: {repository}"
+        ) from error
+    if result.returncode != 0:
+        raise PortainerToolError(f"image tags could not be listed: {repository}")
+    return result.stdout.split()
 
 
 def registry_digest(image: str) -> str:

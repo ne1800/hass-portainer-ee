@@ -149,7 +149,7 @@ def test_future_update_passes_metadata_without_inheriting_security_approval(
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPOSITORY_ROOT / relative, target)
-    document = write_update(tmp_path / "update.json", update_document(version="9.0.0"))
+    document = write_update(tmp_path / "update.json", update_document(version="2.99.0"))
     apply_update(root, document, repository_root=REPOSITORY_ROOT, test_mode=True)
 
     result = subprocess.run(
@@ -344,6 +344,9 @@ def test_repeated_update_is_rejected_without_changes(tmp_path: Path) -> None:
         lambda value: value.update(app_version="2.44.1.2"),
         lambda value: value.update(release_url="https://example.invalid/release"),
         lambda value: value.update(reason="security_bridge", target_channel="STS"),
+        lambda value: value.update(held_versions="3.2.0"),
+        lambda value: value.update(held_versions=["3.x"]),
+        lambda value: value.update(held_versions=[3]),
     ],
 )
 def test_reject_invalid_update_document(
@@ -420,3 +423,26 @@ def test_cli_rejects_symlinked_update_document(
     assert status == 1
     assert captured.out == ""
     assert "update JSON is not a regular file" in captured.err
+
+
+def test_apply_accepts_reported_held_versions(tmp_path: Path) -> None:
+    root = copy_update_tree(tmp_path / "target")
+    value = {**update_document(), "held_versions": ["3.0.0", "3.2.0"]}
+    document = write_update(tmp_path / "update.json", value)
+
+    result = apply_update(
+        root, document, repository_root=REPOSITORY_ROOT, test_mode=True
+    )
+
+    assert result.app_version == "2.44.1.1"
+
+
+def test_reject_target_above_max_major(tmp_path: Path) -> None:
+    root = copy_update_tree(tmp_path / "target")
+    document = write_update(tmp_path / "update.json", update_document(version="3.2.0"))
+    before = managed_bytes(root)
+
+    with pytest.raises(PortainerToolError, match="held by max_major 2"):
+        apply_update(root, document, repository_root=REPOSITORY_ROOT, test_mode=True)
+
+    assert managed_bytes(root) == before
