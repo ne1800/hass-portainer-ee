@@ -7,7 +7,8 @@ Portainer Business Edition packaged as a Home Assistant app for `amd64` and
 and keyless Cosign signatures.
 
 The default update channel is STS. An explicitly reviewed **LTS security
-bridge** may temporarily replace STS when a security fix requires it. The
+bridge** may temporarily replace STS when a security fix requires it; later
+patches of that LTS line are proposed until a newer STS release exists. The
 current app version, Portainer version, channel, matching Edge Agent and image
 digests are recorded together in [release.yaml](release.yaml). See the
 [latest release](https://github.com/ne1800/hass-portainer-ee/releases/latest)

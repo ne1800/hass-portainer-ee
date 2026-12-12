@@ -51,9 +51,15 @@ channel="$(yq -r '.portainer.channel' release.yaml)"
 case "$channel" in
   STS) ;;
   LTS)
+    # An LTS release stays on the line a configured bridge entered; later
+    # patches of that line are adopted as LTS patches.
     version="$(yq -r '.portainer.version' release.yaml)"
-    yq -e ".security_bridges[] | select(.target_version == \"${version}\")" \
-      update-policy.yaml >/dev/null || fail "LTS release needs a configured bridge"
+    bridged=false
+    while IFS= read -r target; do
+      [[ "${target%.*}" == "${version%.*}" ]] || continue
+      ((${target##*.} <= ${version##*.})) && bridged=true
+    done < <(yq -r '.security_bridges[].target_version' update-policy.yaml)
+    [[ "$bridged" == true ]] || fail "LTS release needs a configured bridge on its line"
     ;;
   *) fail "Unsupported release channel" ;;
 esac

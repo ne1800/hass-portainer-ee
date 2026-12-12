@@ -131,7 +131,16 @@ def select_update(
     current: Version,
     releases: list[ReleaseCandidate],
     bridges: list[SecurityBridge],
+    current_channel: str = "STS",
 ) -> tuple[ReleaseCandidate, str] | None:
+    """Select the next allowed release.
+
+    Priority: a configured security bridge, then a newer STS release (the
+    default channel), then the newest patch of the current LTS line when the
+    app already runs on LTS.
+    """
+    if current_channel not in {"STS", "LTS"}:
+        raise PortainerToolError("current channel must be STS or LTS")
     released = {(item.version, item.channel): item for item in releases}
     applicable = [
         bridge
@@ -149,9 +158,25 @@ def select_update(
     sts_candidates = [
         item for item in releases if item.channel == "STS" and item.version > current
     ]
-    if not sts_candidates:
+    if sts_candidates:
+        return max(sts_candidates, key=lambda item: item.version), "newer_sts"
+
+    if current_channel != "LTS":
         return None
-    return max(sts_candidates, key=lambda item: item.version), "newer_sts"
+    lts_patches = [
+        item
+        for item in releases
+        if item.channel == "LTS"
+        and is_same_release_line(item.version, current)
+        and item.version > current
+    ]
+    if not lts_patches:
+        return None
+    return max(lts_patches, key=lambda item: item.version), "lts_patch"
+
+
+def is_same_release_line(version: Version, other: Version) -> bool:
+    return (version.major, version.minor) == (other.major, other.minor)
 
 
 def build_update_result(

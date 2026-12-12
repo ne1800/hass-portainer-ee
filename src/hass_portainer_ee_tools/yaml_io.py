@@ -3,8 +3,25 @@ from typing import Any
 
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
+from ruamel.yaml.representer import RoundTripRepresenter
 
 from .errors import PortainerToolError
+
+
+class _ExplicitNullRepresenter(RoundTripRepresenter):
+    """Write null values as `null` instead of an empty value.
+
+    Home Assistant app metadata such as `ports` uses explicit nulls; keeping
+    them avoids churn when tools rewrite the file.
+    """
+
+
+_ExplicitNullRepresenter.add_representer(
+    type(None),
+    lambda representer, _value: representer.represent_scalar(
+        "tag:yaml.org,2002:null", "null"
+    ),
+)
 
 
 def load_yaml(path: Path, *, round_trip: bool = False) -> Any:
@@ -20,6 +37,7 @@ def load_yaml(path: Path, *, round_trip: bool = False) -> Any:
 
 def dump_yaml(path: Path, value: Any) -> None:
     yaml = YAML()
+    yaml.Representer = _ExplicitNullRepresenter
     yaml.preserve_quotes = True
     yaml.width = 4096
     yaml.indent(mapping=2, sequence=4, offset=2)
