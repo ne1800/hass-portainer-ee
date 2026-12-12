@@ -11,7 +11,7 @@ from typing import Any
 
 from .errors import PortainerToolError
 from .release import DIGEST_PATTERN, check_release
-from .update_check import SecurityBridge, parse_update_policy
+from .update_check import SecurityBridge, is_same_release_line, parse_update_policy
 from .versions import Version
 from .yaml_io import dump_yaml, load_yaml
 
@@ -81,6 +81,7 @@ class UpdateDocument:
         if (reason, target_channel) not in {
             ("newer_sts", "STS"),
             ("security_bridge", "LTS"),
+            ("lts_patch", "LTS"),
         }:
             raise PortainerToolError(
                 "selection reason and target channel are not allowed"
@@ -164,11 +165,33 @@ def _mutable_mapping(value: Any, label: str) -> MutableMapping[str, Any]:
     return value
 
 
+def _current_channel(root: Path) -> str:
+    release = load_yaml(root / "release.yaml")
+    try:
+        channel = release["portainer"]["channel"]
+    except (KeyError, TypeError) as error:
+        raise PortainerToolError(
+            "current Portainer channel could not be read"
+        ) from error
+    if channel not in {"STS", "LTS"}:
+        raise PortainerToolError("current Portainer channel could not be read")
+    return channel
+
+
 def _select_bridge(
     document: UpdateDocument,
     bridges: list[SecurityBridge],
     current_version: Version,
+    current_channel: str,
 ) -> SecurityBridge | None:
+    if document.reason == "lts_patch":
+        if current_channel != "LTS":
+            raise PortainerToolError("an LTS patch requires the current LTS channel")
+        if not is_same_release_line(document.target_version, current_version):
+            raise PortainerToolError(
+                "an LTS patch must stay on the current release line"
+            )
+        return None
     if document.reason != "security_bridge":
         if document.target_channel != "STS":
             raise PortainerToolError("regular update differs from the default channel")
@@ -331,7 +354,9 @@ def _update_changelog(
     if heading is None:
         raise PortainerToolError("changelog could not be extended")
 
-    if bridge is None:
+    if document.reason == "lts_patch":
+        change_reason = "Adopted the newest patch of the current LTS line."
+    elif bridge is None:
         change_reason = "Adopted a newer allowed STS version."
     else:
         change_reason = (
@@ -413,7 +438,9 @@ def apply_update(
     if document.target_version <= current_version:
         raise PortainerToolError(f"target version is not newer than {current_version}")
     _, bridges = parse_update_policy(load_yaml(target_root / "update-policy.yaml"))
-    bridge = _select_bridge(document, bridges, current_version)
+    bridge = _select_bridge(
+        document, bridges, current_version, _current_channel(target_root)
+    )
 
     try:
         transaction_root = Path(

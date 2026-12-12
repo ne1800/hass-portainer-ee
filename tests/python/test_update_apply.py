@@ -16,6 +16,8 @@ SERVER_2441 = "sha256:" + "a" * 64
 AGENT_2441 = "sha256:" + "b" * 64
 SERVER_2450 = "sha256:" + "1" * 64
 AGENT_2450 = "sha256:" + "2" * 64
+SERVER_2452 = "sha256:" + "3" * 64
+AGENT_2452 = "sha256:" + "4" * 64
 
 
 def copy_update_tree(destination: Path) -> Path:
@@ -203,6 +205,85 @@ def test_apply_configured_security_bridge(tmp_path: Path) -> None:
         root / "portaineree/Dockerfile"
     ).read_text(encoding="utf-8")
     check_release(root)
+
+
+def apply_bridge_2450(root: Path, tmp_path: Path) -> None:
+    bridge_document = write_update(
+        tmp_path / "bridge.json",
+        update_document(
+            version="2.45.0",
+            channel="LTS",
+            reason="security_bridge",
+            server_digest=SERVER_2450,
+            agent_digest=AGENT_2450,
+        ),
+    )
+    apply_update(root, bridge_document, repository_root=REPOSITORY_ROOT, test_mode=True)
+
+
+def test_apply_lts_patch_on_current_line(tmp_path: Path) -> None:
+    root = copy_update_tree(tmp_path / "target")
+    apply_bridge_2450(root, tmp_path)
+    document = write_update(
+        tmp_path / "update.json",
+        update_document(
+            version="2.45.2",
+            channel="LTS",
+            reason="lts_patch",
+            server_digest=SERVER_2452,
+            agent_digest=AGENT_2452,
+        ),
+    )
+
+    apply_update(root, document, repository_root=REPOSITORY_ROOT, test_mode=True)
+
+    release = load_yaml(root / "release.yaml")
+    assert release["portainer"]["channel"] == "LTS"  # type: ignore[index]
+    assert release["portainer"]["version"] == "2.45.2"  # type: ignore[index]
+    changelog = (root / "portaineree/CHANGELOG.md").read_text(encoding="utf-8")
+    assert "Adopted the newest patch of the current LTS line." in changelog
+    check_release(root)
+
+
+def test_reject_lts_patch_from_sts_channel(tmp_path: Path) -> None:
+    root = copy_update_tree(tmp_path / "target")
+    document = write_update(
+        tmp_path / "update.json",
+        update_document(
+            version="2.45.2",
+            channel="LTS",
+            reason="lts_patch",
+            server_digest=SERVER_2452,
+            agent_digest=AGENT_2452,
+        ),
+    )
+    before = managed_bytes(root)
+
+    with pytest.raises(PortainerToolError, match="requires the current LTS channel"):
+        apply_update(root, document, repository_root=REPOSITORY_ROOT, test_mode=True)
+
+    assert managed_bytes(root) == before
+
+
+def test_reject_lts_patch_on_another_line(tmp_path: Path) -> None:
+    root = copy_update_tree(tmp_path / "target")
+    apply_bridge_2450(root, tmp_path)
+    document = write_update(
+        tmp_path / "update.json",
+        update_document(
+            version="2.46.0",
+            channel="LTS",
+            reason="lts_patch",
+            server_digest=SERVER_2452,
+            agent_digest=AGENT_2452,
+        ),
+    )
+    before = managed_bytes(root)
+
+    with pytest.raises(PortainerToolError, match="current release line"):
+        apply_update(root, document, repository_root=REPOSITORY_ROOT, test_mode=True)
+
+    assert managed_bytes(root) == before
 
 
 def test_forced_failure_restores_every_managed_file(tmp_path: Path) -> None:

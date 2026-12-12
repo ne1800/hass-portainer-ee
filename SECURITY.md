@@ -4,8 +4,9 @@
 
 Security maintenance targets the app version declared in
 [release.yaml](release.yaml) and its reviewed Portainer channel. Older wrapper
-versions are not maintained in parallel. The default channel is STS; only
-explicitly configured LTS security bridges are eligible for updates.
+versions are not maintained in parallel. The default channel is STS; LTS is
+eligible only through an explicitly configured security bridge and its later
+patches on the same LTS line, until a newer STS release is available.
 
 An update PR is a proposal, not security approval. Maintainers must review the
 exact server and agent images, scan both app architectures and assess any

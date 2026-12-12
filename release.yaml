@@ -1,6 +1,6 @@
 schema: 1
 app:
-  version: "2.45.4.1"
+  version: "2.45.5.1"
 image:
   name: ghcr.io/ne1800/hass-portainer-ee
   architectures:
@@ -8,9 +8,9 @@ image:
     - aarch64
 portainer:
   channel: LTS
-  version: "2.45.4"
-  image: portainer/portainer-ee:2.45.4-alpine
-  digest: "sha256:f92ab4dfcabaaa00594400625e8e66efbb45fff85eb779485c33ec2d9e0b2eeb"
+  version: "2.45.5"
+  image: portainer/portainer-ee:2.45.5-alpine
+  digest: "sha256:d293ea53f852f56e267a08961f20096bad9338ecdba3d7b3130092100872cb8f"
 agent:
-  image: portainer/agent:2.45.4-alpine
-  digest: "sha256:3a8ac70d71267b1f9260e2f72804593cefaa9b2b64087c5504d45ff3801fda2e"
+  image: portainer/agent:2.45.5-alpine
+  digest: "sha256:8c14445662abfe872fd45dd2882599ef83133c8f78785204624a4e0f889eaeec"

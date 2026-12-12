@@ -120,6 +120,61 @@ def test_no_downgrade_or_equal_version() -> None:
     assert selected is None
 
 
+def test_newest_lts_patch_of_current_line_is_selected() -> None:
+    selected = select_update(
+        Version.parse("2.45.4"),
+        [
+            candidate("2.44.1"),
+            candidate("2.45.4", "LTS"),
+            candidate("2.45.5", "LTS"),
+            candidate("2.45.6", "LTS"),
+            candidate("2.39.9", "LTS"),
+        ],
+        [bridge(target="2.45.4")],
+        "LTS",
+    )
+
+    assert selected == (candidate("2.45.6", "LTS"), "lts_patch")
+
+
+def test_newer_sts_wins_over_lts_patch() -> None:
+    selected = select_update(
+        Version.parse("2.45.4"),
+        [candidate("2.45.5", "LTS"), candidate("2.46.0")],
+        [bridge(target="2.45.4")],
+        "LTS",
+    )
+
+    assert selected == (candidate("2.46.0"), "newer_sts")
+
+
+def test_lts_patch_ignores_other_lines() -> None:
+    selected = select_update(
+        Version.parse("2.45.4"),
+        [candidate("2.46.0", "LTS"), candidate("3.0.1", "LTS")],
+        [bridge(target="2.45.4")],
+        "LTS",
+    )
+
+    assert selected is None
+
+
+def test_lts_patch_is_not_offered_on_sts_channel() -> None:
+    selected = select_update(
+        Version.parse("2.45.4"),
+        [candidate("2.45.5", "LTS")],
+        [],
+        "STS",
+    )
+
+    assert selected is None
+
+
+def test_reject_unknown_current_channel() -> None:
+    with pytest.raises(PortainerToolError, match="current channel"):
+        select_update(Version.parse("2.45.4"), [], [], "BETA")
+
+
 def test_highest_applicable_security_bridge_is_selected() -> None:
     selected = select_update(
         Version.parse("2.44.0"),
@@ -201,6 +256,65 @@ def test_cli_uses_local_fixtures_and_writes_only_json(
     assert result["target_version"] == "2.45.4"
     assert result["target_channel"] == "LTS"
     assert result["reason"] == "security_bridge"
+
+
+def test_cli_proposes_lts_patch_for_current_lts_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    records = fixture_records()
+    records.append(
+        {
+            "tag_name": "2.45.5",
+            "name": "Release 2.45.5 LTS",
+            "draft": False,
+            "prerelease": False,
+        }
+    )
+    releases = tmp_path / "releases.json"
+    releases.write_text(json.dumps(records) + "\n", encoding="utf-8")
+    registry = json.loads(REGISTRY_FIXTURE.read_text(encoding="utf-8"))
+    registry["portainer/portainer-ee:2.45.5-alpine"] = "sha256:" + "7" * 64
+    registry["portainer/agent:2.45.5-alpine"] = "sha256:" + "8" * 64
+    registry_file = tmp_path / "registry.json"
+    registry_file.write_text(json.dumps(registry) + "\n", encoding="utf-8")
+    monkeypatch.setenv("UPDATE_CHECK_TEST_MODE", "1")
+
+    status = update_check_main(
+        [
+            "--current-version",
+            "2.45.4",
+            "--current-channel",
+            "LTS",
+            "--releases-file",
+            str(releases),
+            "--registry-stub",
+            str(registry_file),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert status == 0
+    assert captured.err == ""
+    assert result["target_version"] == "2.45.5"
+    assert result["target_channel"] == "LTS"
+    assert result["reason"] == "lts_patch"
+
+
+def test_cli_rejects_channel_argument_outside_test_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("UPDATE_CHECK_TEST_MODE", raising=False)
+
+    status = update_check_main(["--current-channel", "LTS"])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert captured.out == ""
+    assert "test parameters are forbidden" in captured.err
 
 
 def test_cli_rejects_fixture_arguments_outside_test_mode(

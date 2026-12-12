@@ -88,9 +88,11 @@ or old images during the observation period.
 ## Updates and channels
 
 `release.yaml` is the machine-readable source for the channel, Portainer
-version, app version, and digests. `mise run update:check` selects only a newer
-STS release or an explicitly configured LTS security bridge. Downgrades are
-prohibited.
+version, app version, and digests. `mise run update:check` selects, in this
+order, an explicitly configured LTS security bridge, a newer STS release, or,
+while the app runs on LTS, the newest patch of the current LTS line (for
+example 2.45.4 to 2.45.5). A newer STS release ends the LTS line. Downgrades
+are prohibited.
 
 An automatically generated update PR is not an approval signal. The new build
 must pass its own security baseline. Review, backups, the server-before-agent

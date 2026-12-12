@@ -1,4 +1,4 @@
-FROM portainer/portainer-ee:2.45.4-alpine@sha256:f92ab4dfcabaaa00594400625e8e66efbb45fff85eb779485c33ec2d9e0b2eeb
+FROM portainer/portainer-ee:2.45.5-alpine@sha256:d293ea53f852f56e267a08961f20096bad9338ecdba3d7b3130092100872cb8f
 
 ARG BUILD_ARCH
 ARG BUILD_VERSION
@@ -18,4 +18,7 @@ LABEL io.hass.arch="${BUILD_ARCH}" \
 
 RUN apk add --no-cache tzdata
 
-ENTRYPOINT ["/portainer"]
+# Supervisor injects its API tokens into every app. Portainer does not need
+# them, and GET /api/system/version returns the process environment to
+# administrators, so start Portainer without them.
+ENTRYPOINT ["/usr/bin/env", "-u", "SUPERVISOR_TOKEN", "-u", "HASSIO_TOKEN", "/portainer"]
