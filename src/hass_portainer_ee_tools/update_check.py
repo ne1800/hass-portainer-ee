@@ -17,21 +17,18 @@ RELEASE_NAME_PATTERN = re.compile(
     r"(?:0|[1-9][0-9]{0,8})) "
     r"(?P<channel>STS|LTS)"
 )
-ADVISORY_PATTERN = re.compile(r"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}")
+IMAGE_TAG_PATTERN = re.compile(
+    r"(?P<version>(?:0|[1-9][0-9]{0,8})\."
+    r"(?:0|[1-9][0-9]{0,8})\."
+    r"(?:0|[1-9][0-9]{0,8}))-alpine"
+)
+SERVER_REPOSITORY = "portainer/portainer-ee"
 
 
 @dataclass(frozen=True, order=True)
 class ReleaseCandidate:
     version: Version
     channel: str
-
-
-@dataclass(frozen=True)
-class SecurityBridge:
-    advisory: str
-    affected_sts_through: Version
-    target_version: Version
-    target_channel: str
 
 
 def parse_release_records(records: object) -> list[ReleaseCandidate]:
@@ -77,106 +74,91 @@ def parse_release_records(records: object) -> list[ReleaseCandidate]:
     return sorted(candidates)
 
 
-def parse_update_policy(value: object) -> tuple[str, list[SecurityBridge]]:
+POLICY_KEYS = {"default_channel", "max_major"}
+
+
+def parse_update_policy(value: object) -> str:
     if not isinstance(value, Mapping):
         raise PortainerToolError("update-policy.yaml must contain a mapping")
-    default_channel = value.get("default_channel")
-    if default_channel != "STS":
-        raise PortainerToolError("only STS is allowed as the default channel")
-    bridge_values = value.get("security_bridges")
-    if not isinstance(bridge_values, list) or not bridge_values:
+    unknown = sorted(str(key) for key in value if key not in POLICY_KEYS)
+    if unknown:
         raise PortainerToolError(
-            "update-policy.yaml does not contain a valid security bridge list"
+            f"update-policy.yaml contains unknown keys: {', '.join(unknown)}"
         )
+    default_channel = value.get("default_channel")
+    if default_channel != "LTS":
+        raise PortainerToolError("only LTS is allowed as the default channel")
+    return default_channel
 
-    bridges: list[SecurityBridge] = []
-    for bridge_value in bridge_values:
-        if not isinstance(bridge_value, Mapping):
-            raise PortainerToolError("security bridge must be a mapping")
-        advisory = bridge_value.get("advisory")
-        affected = bridge_value.get("affected_sts_through")
-        target = bridge_value.get("target_version")
-        target_channel = bridge_value.get("target_channel")
-        if (
-            not isinstance(advisory, str)
-            or ADVISORY_PATTERN.fullmatch(advisory) is None
-        ):
-            raise PortainerToolError(
-                "security bridge does not contain a valid GitHub advisory"
-            )
-        if not isinstance(affected, str):
-            raise PortainerToolError(
-                "invalid affected STS version in update-policy.yaml"
-            )
-        if not isinstance(target, str):
-            raise PortainerToolError("invalid bridge version in update-policy.yaml")
-        if target_channel != "LTS":
-            raise PortainerToolError("security bridge must target the LTS channel")
-        bridges.append(
-            SecurityBridge(
-                advisory=advisory,
-                affected_sts_through=Version.parse(
-                    affected, label="affected STS version in update-policy.yaml"
-                ),
-                target_version=Version.parse(
-                    target, label="bridge version in update-policy.yaml"
-                ),
-                target_channel=target_channel,
-            )
+
+def parse_max_major(value: object) -> int:
+    if not isinstance(value, Mapping):
+        raise PortainerToolError("update-policy.yaml must contain a mapping")
+    max_major = value.get("max_major")
+    if isinstance(max_major, bool) or not isinstance(max_major, int) or max_major < 1:
+        raise PortainerToolError(
+            "update-policy.yaml does not contain a valid max_major"
         )
-    return default_channel, bridges
+    return max_major
 
 
 def select_update(
     current: Version,
     releases: list[ReleaseCandidate],
-    bridges: list[SecurityBridge],
-    current_channel: str = "STS",
+    max_major: int | None = None,
 ) -> tuple[ReleaseCandidate, str] | None:
-    """Select the next allowed release.
+    """Select the newest LTS release that is newer than the current version.
 
-    Priority: a configured security bridge, then a newer STS release (the
-    default channel), then the newest patch of the current LTS line when the
-    app already runs on LTS.
+    A release on the current line is an LTS patch, a release on a later line
+    moves to that LTS line. STS releases and releases above max_major are
+    never selected.
     """
-    if current_channel not in {"STS", "LTS"}:
-        raise PortainerToolError("current channel must be STS or LTS")
-    released = {(item.version, item.channel): item for item in releases}
-    applicable = [
-        bridge
-        for bridge in bridges
-        if current <= bridge.affected_sts_through
-        and bridge.target_version > current
-        and (bridge.target_version, bridge.target_channel) in released
-    ]
-    if applicable:
-        bridge = max(applicable, key=lambda item: item.target_version)
-        return released[
-            (bridge.target_version, bridge.target_channel)
-        ], "security_bridge"
-
-    sts_candidates = [
-        item for item in releases if item.channel == "STS" and item.version > current
-    ]
-    if sts_candidates:
-        return max(sts_candidates, key=lambda item: item.version), "newer_sts"
-
-    if current_channel != "LTS":
-        return None
-    lts_patches = [
+    candidates = [
         item
         for item in releases
         if item.channel == "LTS"
-        and is_same_release_line(item.version, current)
         and item.version > current
+        and (max_major is None or item.version.major <= max_major)
     ]
-    if not lts_patches:
+    if not candidates:
         return None
-    return max(lts_patches, key=lambda item: item.version), "lts_patch"
+    target = max(candidates, key=lambda item: item.version)
+    if is_same_release_line(target.version, current):
+        return target, "lts_patch"
+    return target, "newer_lts"
 
 
 def is_same_release_line(version: Version, other: Version) -> bool:
     return (version.major, version.minor) == (other.major, other.minor)
+
+
+def parse_image_tags(tags: object) -> list[Version]:
+    """Return the release versions of plain `<version>-alpine` image tags."""
+    if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+        raise PortainerToolError("image tag list is invalid")
+    versions: set[Version] = set()
+    for tag in tags:
+        match = IMAGE_TAG_PATTERN.fullmatch(tag)
+        if match is not None:
+            versions.add(
+                Version.parse(match.group("version"), label="image tag version")
+            )
+    return sorted(versions)
+
+
+def find_held_versions(
+    current: Version,
+    releases: list[ReleaseCandidate],
+    tag_versions: list[Version],
+    max_major: int,
+) -> list[Version]:
+    """Newer versions that exist upstream but exceed the allowed major."""
+    candidates = {item.version for item in releases} | set(tag_versions)
+    return sorted(
+        version
+        for version in candidates
+        if version.major > max_major and version > current
+    )
 
 
 def build_update_result(
@@ -245,6 +227,23 @@ def load_official_releases() -> object:
         raise PortainerToolError(
             "official Portainer releases returned invalid JSON"
         ) from error
+
+
+def load_registry_tags(repository: str = SERVER_REPOSITORY) -> list[str]:
+    try:
+        result = subprocess.run(
+            ["regctl", "tag", "ls", repository],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as error:
+        raise PortainerToolError(
+            f"image tags could not be listed: {repository}"
+        ) from error
+    if result.returncode != 0:
+        raise PortainerToolError(f"image tags could not be listed: {repository}")
+    return result.stdout.split()
 
 
 def registry_digest(image: str) -> str:

@@ -11,8 +11,12 @@ from .release import check_release
 from .update_apply import apply_update
 from .update_check import (
     build_update_result,
+    find_held_versions,
     load_json_file,
     load_official_releases,
+    load_registry_tags,
+    parse_image_tags,
+    parse_max_major,
     parse_release_records,
     parse_update_policy,
     registry_digest,
@@ -67,9 +71,9 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
         description="Check official Portainer releases for allowed updates.",
     )
     parser.add_argument("--current-version")
-    parser.add_argument("--current-channel", choices=("STS", "LTS"))
     parser.add_argument("--releases-file", type=Path)
     parser.add_argument("--registry-stub", type=Path)
+    parser.add_argument("--tags-file", type=Path)
     arguments = parser.parse_args(argv)
 
     try:
@@ -81,7 +85,7 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
         )
         if not test_mode and (
             any(value is not None for value in fixture_values)
-            or arguments.current_channel is not None
+            or arguments.tags_file is not None
         ):
             raise PortainerToolError(
                 "test parameters are forbidden outside UPDATE_CHECK_TEST_MODE=1"
@@ -93,41 +97,52 @@ def update_check_main(argv: Sequence[str] | None = None) -> int:
 
         repository_root = _repository_root()
         policy_value = load_yaml(repository_root / "update-policy.yaml")
-        _, bridges = parse_update_policy(policy_value)
+        parse_update_policy(policy_value)
+        max_major = parse_max_major(policy_value)
 
         if test_mode:
             current = Version.parse(arguments.current_version, label="current version")
-            current_channel = arguments.current_channel or "STS"
             release_values = load_json_file(arguments.releases_file, "release file")
             registry_values = load_json_file(arguments.registry_stub, "registry stub")
             resolve_digest = stub_digest_resolver(registry_values)
+            tag_values = (
+                load_json_file(arguments.tags_file, "tag file")
+                if arguments.tags_file is not None
+                else []
+            )
         else:
             release_metadata = load_yaml(repository_root / "release.yaml")
             try:
                 current_value = release_metadata["portainer"]["version"]
-                current_channel = release_metadata["portainer"]["channel"]
             except (KeyError, TypeError) as error:
                 raise PortainerToolError(
                     "Portainer version could not be read"
                 ) from error
-            if not isinstance(current_value, str) or not isinstance(
-                current_channel, str
-            ):
+            if not isinstance(current_value, str):
                 raise PortainerToolError("Portainer version could not be read")
             current = Version.parse(current_value, label="current version")
             release_values = load_official_releases()
             resolve_digest = registry_digest
+            tag_values = load_registry_tags()
 
         releases = parse_release_records(release_values)
-        selection = select_update(current, releases, bridges, current_channel)
+        held_versions = [
+            str(version)
+            for version in find_held_versions(
+                current, releases, parse_image_tags(tag_values), max_major
+            )
+        ]
+        selection = select_update(current, releases, max_major=max_major)
+        payload: dict[str, object]
         if selection is None:
-            payload: dict[str, bool | str] = {
+            payload = {
                 "update_available": False,
                 "current_version": str(current),
             }
         else:
             target, reason = selection
-            payload = build_update_result(target, reason, resolve_digest)
+            payload = dict(build_update_result(target, reason, resolve_digest))
+        payload["held_versions"] = held_versions
     except PortainerToolError as error:
         print(f"Portainer update check failed: {error}", file=sys.stderr)
         return 1

@@ -6,22 +6,22 @@ Portainer Business Edition packaged as a Home Assistant app for `amd64` and
 `aarch64` (ARM64). Published images have versioned tags, pinned upstream bases,
 and keyless Cosign signatures.
 
-The default update channel is STS. An explicitly reviewed **LTS security
-bridge** may temporarily replace STS when a security fix requires it; later
-patches of that LTS line are proposed until a newer STS release exists. The
-current app version, Portainer version, channel, matching Edge Agent and image
+The app follows the Portainer **LTS** channel: updates are patches of the
+current LTS line or a newer LTS line, never STS releases. A new major version
+is held until `max_major` in [update-policy.yaml](update-policy.yaml) is raised
+after a migration review. The current app version, Portainer version, channel, matching Edge Agent and image
 digests are recorded together in [release.yaml](release.yaml). See the
 [latest release](https://github.com/ne1800/hass-portainer-ee/releases/latest)
 for the published version and its security assessment.
 
 This fork is based on
 [`MikeJMcGuire/hass-portainer-ee`](https://github.com/MikeJMcGuire/hass-portainer-ee).
-It does not maintain a separate regular LTS branch.
+It maintains a single release line on `main`.
 
 ## Install
 
 1. Open the Home Assistant app store and its **Repositories** menu.
-2. Add `https://github.com/ne1800/hass-portainer-ee` and install **Portainer BE STS**.
+2. Add `https://github.com/ne1800/hass-portainer-ee` and install **Portainer BE LTS**.
 3. Read the permission warning below, then disable the app's protection mode.
 4. In the app's network settings, explicitly assign host port `9443` to
    `9443/tcp`. All port mappings are disabled initially to avoid conflicts.
@@ -87,7 +87,9 @@ deleting a leaked value in a later commit does not undo the disclosure.
 and on demand. A detected update prepares a reviewable PR, while the existing
 security approval stays bound to its reviewed image. The PR can therefore have
 a failing security gate until a maintainer assesses the new build. Updates are
-never merged, published or installed automatically.
+never merged, published or installed automatically. Releases above `max_major`
+in [update-policy.yaml](update-policy.yaml) are never proposed; the check lists
+them as `held_versions` and the workflow reports them in its run summary.
 
 Renovate maintains Mise tools, Python dependencies and `uv.lock`, pre-commit
 hooks, GitHub Actions and Dockerfile dependencies through PRs. Python runtime

@@ -68,13 +68,13 @@ def test_pending_update_passes_full_suite(tmp_path: Path) -> None:
         json.dumps(
             {
                 "update_available": True,
-                "target_version": "9.0.0",
-                "target_channel": "STS",
-                "reason": "newer_sts",
-                "app_version": "9.0.0.1",
+                "target_version": "2.99.0",
+                "target_channel": "LTS",
+                "reason": "newer_lts",
+                "app_version": "2.99.0.1",
                 "server_digest": "sha256:" + "a" * 64,
                 "agent_digest": "sha256:" + "b" * 64,
-                "release_url": "https://github.com/portainer/portainer/releases/tag/9.0.0",
+                "release_url": "https://github.com/portainer/portainer/releases/tag/2.99.0",
             }
         )
     )

@@ -46,6 +46,22 @@ jobs:
             else error("update_available must be a boolean") end
           ' "${update_file}")"
           printf 'update_available=%s\n' "${update_available}" >>"${GITHUB_OUTPUT}"
+
+          held_versions="$(jq -er '
+            (.held_versions // []) |
+            if type == "array" and all(.[]; type == "string") then join(", ")
+            else error("held_versions must be an array of strings") end
+          ' "${update_file}")"
+          if [[ -n "${held_versions}" ]]; then
+            printf '::notice title=Portainer release held by policy::%s exceeds max_major in update-policy.yaml\n' \
+              "${held_versions}"
+            {
+              printf '### Held by update policy\n\n'
+              printf "Portainer %s exceeds \`max_major\` in update-policy.yaml and is not proposed.\n" \
+                "${held_versions}"
+            } >>"${GITHUB_STEP_SUMMARY}"
+          fi
+
           if [[ "${update_available}" != "true" ]]; then
             exit 0
           fi

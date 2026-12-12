@@ -16,7 +16,7 @@ for document in "${documents[@]}"; do
 done
 
 assert_contains README.md "Portainer BE"
-assert_contains README.md "STS"
+assert_contains README.md "LTS"
 assert_contains README.md "Renovate"
 assert_contains README.md "mise run update:check"
 assert_contains README.md "mise run check"
