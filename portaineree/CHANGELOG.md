@@ -1,6 +1,29 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [2.45.5.1] - 2026-12-12
+
+### Changed
+
+- Update Portainer Business Edition and the matching Edge Agent to 2.45.5 LTS
+  and pin both base images by manifest digest. Upstream 2.45.5 is a security
+  release with WebSocket origin checks, several access control fixes and
+  updates of Go, `containerd`, `golang.org/x/net` and `klauspost/compress`.
+  Official release: https://github.com/portainer/portainer/releases/tag/2.45.5
+- The update check now also proposes later patches of the current LTS line;
+  a newer STS release still takes priority. Update tooling keeps explicit
+  `null` values in the app metadata.
+- Reassess the temporary HIGH findings with a new Trivy scan: three are fixed
+  upstream (`golang.org/x/net` and two `containerd` daemon findings), six
+  remain unchanged and one is new (`go-openapi/swag/yamlutils`, a YAML alias
+  expansion denial of service). There are no CRITICAL findings.
+- Upstream 2.45.5 contains breaking changes: cookie-authenticated console,
+  exec and attach WebSockets require a matching `Origin` (an HTTPS reverse
+  proxy must forward the original `Host` header; this app does not expose
+  `TRUSTED_ORIGINS`), Edge IDs with path operators are refused, and custom
+  templates follow their access control. Review the upstream release notes
+  before upgrading.
+
 ## [2.45.4.1] - 2026-11-25
 
 ### Changed
