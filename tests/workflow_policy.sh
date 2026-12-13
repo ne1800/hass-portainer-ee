@@ -30,7 +30,7 @@ assert_contains .github/workflows/ci.yml "fetch-depth: 0"
 assert_contains .github/workflows/ci.yml \
   "gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e"
 assert_contains .github/workflows/ci.yml \
-  "j178/prek-action@4e14d07f9231acabce116ccfca13b13dd9755ece"
+  "j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2"
 assert_contains .github/workflows/ci.yml \
   'GITLEAKS_ENABLE_COMMENTS: "false"'
 assert_contains .github/workflows/ci.yml \
