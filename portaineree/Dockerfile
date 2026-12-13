@@ -1,4 +1,4 @@
-FROM portainer/portainer-ee:2.45.5-alpine@sha256:d293ea53f852f56e267a08961f20096bad9338ecdba3d7b3130092100872cb8f
+FROM portainer/portainer-ee:2.45.6-alpine@sha256:afbe59ce68fb6849984a4e61c85180bebeb6b2cf51a1318fb20899299aca989b
 
 ARG BUILD_ARCH
 ARG BUILD_VERSION

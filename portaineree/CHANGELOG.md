@@ -1,6 +1,15 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [2.45.6.1]
+
+### Changed
+
+- Updated Portainer Business Edition to 2.45.6 (LTS).
+- Adopted the newest patch of the current LTS line.
+- Pinned server and agent images immutably by manifest digest.
+- Official release: https://github.com/portainer/portainer/releases/tag/2.45.6
+
 ## [2.45.5.1] - 2026-12-12
 
 ### Changed
