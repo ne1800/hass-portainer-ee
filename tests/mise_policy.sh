@@ -110,4 +110,12 @@ cp "$repo_root/.pre-commit-config.yaml" "$plain_repo/.pre-commit-config.yaml"
     GIT_CONFIG_SYSTEM=/dev/null \
     "$hook_task"
 ) >/dev/null
-assert_executable "$plain_repo/.git/hooks/pre-commit"
+if [[ -e "$plain_repo/.git/hooks/pre-commit" ]]; then
+  assert_executable "$plain_repo/.git/hooks/pre-commit"
+else
+  # Prek 0.6 registers a config-based Git hook instead of a hook file when
+  # Git supports it.
+  assert_eq "pre-commit" \
+    "$(git -C "$plain_repo" config --local --get hook.prek-managed-pre-commit.event)" \
+    "Prek pre-commit hook registration"
+fi
